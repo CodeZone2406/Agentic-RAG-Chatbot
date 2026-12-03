@@ -1,0 +1,6 @@
+*
+!.gitignore
+!README.md
+!requirements.txt
+!apps/
+!apps/5_rag_agent.py
