@@ -6,11 +6,10 @@ from tempfile import TemporaryDirectory
 
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_openai import OpenAIEmbeddings
-# from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_groq import ChatGroq
 from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_ollama import ChatOllama
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_community.vectorstores import InMemoryVectorStore
 import streamlit as st
@@ -29,19 +28,17 @@ if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-def get_llm(provider: str, enable_thinking: bool = False):
-    """Return either the local Qwen3.5-9B model or a cloud model."""
-    if provider == "Local: Qwen3.5-9B (Ollama)":
-        return ChatOllama(
-            model="qwen3.5:9b",
-            temperature=0.1,
-            num_ctx=16384,  # Fits comfortably in 8GB VRAM with OLLAMA_KV_CACHE_TYPE=q8_0
-            reasoning=enable_thinking,  # False = fast, clean answers; True = thinking in additional_kwargs
-        )
-    elif provider == "Cloud: Claude Sonnet 5.5":
+def get_llm(provider: str):
+    """Return the selected cloud model."""
+    if provider == "Cloud: Claude Sonnet 5.5":
         return ChatAnthropic(model_name="claude-sonnet-5-5", streaming=True, timeout=180)  # pyright: ignore[reportCallIssue]
-    else:
+    elif provider == "Cloud: GPT-6 Luna (OpenAI)":
+        return ChatOpenAI(model="gpt-6-luna", streaming=True)
+    elif provider == "Cloud: GPT-OSS 120B (Groq)":
+        return ChatGroq(model="openai/gpt-oss-120b", streaming=True)
+    elif provider == "Cloud: Gemini 3.5 Flash Lite":
         return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", streaming=True)
+    raise ValueError(f"Unknown LLM provider: {provider}")
 
 
 def process_document(path: str):
@@ -78,18 +75,12 @@ with st.sidebar:
     selected_provider = st.radio(
         "Select LLM",
         [
-            "Local: Qwen3.5-9B (Ollama)",
             "Cloud: Claude Sonnet 5.5",
             "Cloud: Gemini 3.5 Flash Lite",
+            "Cloud: GPT-6 Luna (OpenAI)",
+            "Cloud: GPT-OSS 120B (Groq)",
         ],
     )
-    enable_thinking = False
-    if selected_provider == "Local: Qwen3.5-9B (Ollama)":
-        enable_thinking = st.checkbox(
-            "Enable Deep Thinking",
-            value=False,
-            help="Turns on Qwen3.5 reasoning mode (slower, better for multi-step synthesis).",
-        )
 
     if st.session_state.document_uploaded and st.button("Upload New PDFs"):
         st.session_state.document_uploaded = False
@@ -118,7 +109,7 @@ if not st.session_state.document_uploaded:
 
 ### chat ui
 if st.session_state.document_uploaded and st.session_state.vector_store is not None:
-    llm = get_llm(selected_provider, enable_thinking=enable_thinking)
+    llm = get_llm(selected_provider)
 
     for message in st.session_state.messages:
         role = message.get("role")
