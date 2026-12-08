@@ -7,8 +7,10 @@ from tempfile import TemporaryDirectory
 from langchain_community.document_loaders import PyPDFDirectoryLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from langchain_openai import OpenAIEmbeddings
-from langchain_groq import ChatGroq
+# from langchain_groq import ChatGroq
+from langchain_anthropic import ChatAnthropic
 from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_ollama import ChatOllama
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_community.vectorstores import InMemoryVectorStore
 import streamlit as st
@@ -23,14 +25,26 @@ if "vector_store" not in st.session_state:
 if "document_sources" not in st.session_state:
     st.session_state.document_sources = []
 
-if "llm" not in st.session_state:
-    st.session_state.llm = None
-
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
 
-def process_document(path):
+def get_llm(provider: str, enable_thinking: bool = False):
+    """Return either the local Qwen3.5-9B model or a cloud model."""
+    if provider == "Local: Qwen3.5-9B (Ollama)":
+        return ChatOllama(
+            model="qwen3.5:9b",
+            temperature=0.1,
+            num_ctx=16384,  # Fits comfortably in 8GB VRAM with OLLAMA_KV_CACHE_TYPE=q8_0
+            reasoning=enable_thinking,  # False = fast, clean answers; True = thinking in additional_kwargs
+        )
+    elif provider == "Cloud: Claude Sonnet 5.5":
+        return ChatAnthropic(model_name="claude-sonnet-5-5", streaming=True, timeout=180)  # pyright: ignore[reportCallIssue]
+    else:
+        return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", streaming=True)
+
+
+def process_document(path: str):
     ## Load the documents
     loader = PyPDFDirectoryLoader(path)
     docs = loader.load()
@@ -43,27 +57,53 @@ def process_document(path):
     )
 
     ## split into chunks
-    splitter = RecursiveCharacterTextSplitter(chunk_size = 1000, chunk_overlap = 200)
+    splitter = RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)
     docs = splitter.split_documents(documents=docs)
 
-    ## embeddings and Vector DB
+    ## embeddings and Vector DB (Cloud OpenAI Embeddings)
     embeddings = OpenAIEmbeddings(model="text-embedding-3-large")
     vector_db = InMemoryVectorStore.from_documents(
-        documents = docs,
-        embedding=embeddings
+        documents=docs,
+        embedding=embeddings,
     )
-
-    ## create the language model
-    llm = ChatGroq(model="openai/gpt-oss-120b", streaming=True)
 
     st.session_state.vector_store = vector_db
     st.session_state.document_sources = document_sources
-    st.session_state.llm = llm
     st.session_state.document_uploaded = True
+
+
+### sidebar model controls
+with st.sidebar:
+    st.header("Model Configuration")
+    selected_provider = st.radio(
+        "Select LLM",
+        [
+            "Local: Qwen3.5-9B (Ollama)",
+            "Cloud: Claude Sonnet 5.5",
+            "Cloud: Gemini 3.5 Flash Lite",
+        ],
+    )
+    enable_thinking = False
+    if selected_provider == "Local: Qwen3.5-9B (Ollama)":
+        enable_thinking = st.checkbox(
+            "Enable Deep Thinking",
+            value=False,
+            help="Turns on Qwen3.5 reasoning mode (slower, better for multi-step synthesis).",
+        )
+
+    if st.session_state.document_uploaded and st.button("Upload New PDFs"):
+        st.session_state.document_uploaded = False
+        st.session_state.vector_store = None
+        st.session_state.document_sources = []
+        st.session_state.messages = []
+        st.rerun()
+
 
 ### upload ui
 if not st.session_state.document_uploaded:
-    uploaded = st.file_uploader(label="Select PDF Files", type=["pdf"], accept_multiple_files=True)
+    uploaded = st.file_uploader(
+        label="Select PDF Files", type=["pdf"], accept_multiple_files=True
+    )
     if uploaded:
         with st.spinner("Processing..."):
             with TemporaryDirectory() as upload_dir:
@@ -77,11 +117,9 @@ if not st.session_state.document_uploaded:
 
 
 ### chat ui
-if (
-    st.session_state.document_uploaded
-    and st.session_state.vector_store is not None
-    and st.session_state.llm is not None
-):
+if st.session_state.document_uploaded and st.session_state.vector_store is not None:
+    llm = get_llm(selected_provider, enable_thinking=enable_thinking)
+
     for message in st.session_state.messages:
         role = message.get("role")
         content = message.get("content")
@@ -92,9 +130,9 @@ if (
         "Search in",
         [all_documents, *st.session_state.document_sources],
     )
-    
+
     query = st.chat_input("Ask anything about your documents...")
-    if query :
+    if query:
         st.session_state.messages.append({"role": "user", "content": query})
         st.chat_message("user").markdown(query)
 
@@ -106,17 +144,17 @@ if (
             )
         docs = st.session_state.vector_store.similarity_search(
             query=query,
-            k=3,
+            k=4,
             filter=search_filter,
         )
         context_parts = []
         for doc in docs:
             source = Path(str(doc.metadata.get("source", "unknown"))).name
             page = doc.metadata.get("page")
-            page_reference = f"{source}, page {page + 1}" if isinstance(page, int) else source
-            context_parts.append(
-                f"[Source: {page_reference}]\n{doc.page_content}"
+            page_reference = (
+                f"{source}, page {page + 1}" if isinstance(page, int) else source
             )
+            context_parts.append(f"\n{doc.page_content}")
         context = "\n\n".join(context_parts)
         history = [
             HumanMessage(content=message["content"])
@@ -140,10 +178,12 @@ if (
             *history,
             HumanMessage(content=query),
         ]
-        status.update(label="Generating answer...", state="running")
+        status.update(
+            label=f"Generating answer with {selected_provider}...", state="running"
+        )
 
         def stream_response():
-            for chunk in st.session_state.llm.stream(model_messages):
+            for chunk in llm.stream(model_messages):
                 content = chunk.content
                 if isinstance(content, str) and content:
                     yield content
@@ -165,5 +205,3 @@ if (
         else:
             status.update(label="Model returned no displayable text", state="error")
             st.warning("The model completed without returning displayable text.")
-
-
