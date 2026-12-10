@@ -30,14 +30,14 @@ if "messages" not in st.session_state:
 
 def get_llm(provider: str):
     """Return the selected cloud model."""
-    if provider == "Cloud: Claude Sonnet 5.5":
+    if provider == "Claude Sonnet 5.5":
         return ChatAnthropic(model_name="claude-sonnet-5-5", streaming=True, timeout=180)  # pyright: ignore[reportCallIssue]
-    elif provider == "Cloud: GPT-6 Luna (OpenAI)":
+    elif provider == "GPT-6 Luna (OpenAI)":
         return ChatOpenAI(model="gpt-6-luna", streaming=True)
-    elif provider == "Cloud: GPT-OSS 120B (Groq)":
+    elif provider == "GPT-OSS 120B (Groq)":
         return ChatGroq(model="openai/gpt-oss-120b", streaming=True)
-    elif provider == "Cloud: Gemini 3.5 Flash Lite":
-        return ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", streaming=True)
+    elif provider == "Gemini 3.8 Flash":
+        return ChatGoogleGenerativeAI(model="gemini-3.8-flash", streaming=True)
     raise ValueError(f"Unknown LLM provider: {provider}")
 
 
@@ -75,10 +75,10 @@ with st.sidebar:
     selected_provider = st.radio(
         "Select LLM",
         [
-            "Cloud: Claude Sonnet 5.5",
-            "Cloud: Gemini 3.5 Flash Lite",
-            "Cloud: GPT-6 Luna (OpenAI)",
-            "Cloud: GPT-OSS 120B (Groq)",
+            "Claude Sonnet 5.5",
+            "Gemini 3.8 Flash",
+            "GPT-6 Luna (OpenAI)",
+            "GPT-OSS 120B (Groq)",
         ],
     )
 
