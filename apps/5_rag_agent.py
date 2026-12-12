@@ -32,6 +32,8 @@ def get_llm(provider: str):
     """Return the selected cloud model."""
     if provider == "Claude Sonnet 5.5":
         return ChatAnthropic(model_name="claude-sonnet-5-5", streaming=True, timeout=180)  # pyright: ignore[reportCallIssue]
+    elif provider == "Claude Sonnet 5.5":
+            return ChatAnthropic(model_name="claude-haiku-5-5", streaming=True, timeout=180)  # pyright: ignore[reportCallIssue]
     elif provider == "GPT-6 Luna (OpenAI)":
         return ChatOpenAI(model="gpt-6-luna", streaming=True)
     elif provider == "GPT-OSS 120B (Groq)":
@@ -76,6 +78,7 @@ with st.sidebar:
         "Select LLM",
         [
             "Claude Sonnet 5.5",
+            "Claude Haiku 5.5"
             "Gemini 3.8 Flash",
             "GPT-6 Luna (OpenAI)",
             "GPT-OSS 120B (Groq)",
