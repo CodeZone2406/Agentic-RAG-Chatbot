@@ -78,7 +78,7 @@ with st.sidebar:
         "Select LLM",
         [
             "Claude Sonnet 5.5",
-            "Claude Haiku 5.5"
+            "Claude Haiku 5.5",
             "Gemini 3.8 Flash",
             "GPT-6 Luna (OpenAI)",
             "GPT-OSS 120B (Groq)",
