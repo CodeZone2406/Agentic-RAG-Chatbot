@@ -51,7 +51,7 @@ def process_document(path: str):
     
     docs = []
     for pdf_file in pdf_files:
-        loader = PyMuPDF4LLMLoader(str(pdf_file), to_markdown_kwargs={"ignore_images": True})
+        loader = PyMuPDF4LLMLoader(str(pdf_file))
         docs.extend(loader.load())
 
     if not docs:
