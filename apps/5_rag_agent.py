@@ -231,17 +231,11 @@ if st.session_state.document_uploaded and st.session_state.vector_store is not N
                 selected_provider == "GPT-OSS 120B (Groq)"
                 and error.status_code == 413
             ):
-                detail = (
-                    error_details.get("message")
-                    if isinstance(error_details, dict)
-                    else None
-                )
-                status.update(label="Groq request too large", state="error")
+                status.update(label="Request too large", state="error")
                 st.error(
-                    "Groq rejected the request as too large (HTTP 413): "
-                    f"{detail or 'The request exceeds the model limit.'} "
-                    "Try starting a new chat or reducing the conversation and "
-                    "document context."
+                    "Your request is too large to process. Please start a new "
+                    "chat or reduce the amount of conversation and document "
+                    "context."
                 )
                 handled_api_error = True
             elif selected_provider == "GPT-OSS 120B (Groq)" and (
