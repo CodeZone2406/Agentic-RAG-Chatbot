@@ -1,19 +1,20 @@
 from dotenv import load_dotenv
+
 load_dotenv()
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-from langchain_groq import ChatGroq
+import streamlit as st
+from groq import BadRequestError
 from langchain_anthropic import ChatAnthropic
-from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.vectorstores import InMemoryVectorStore
+from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings
 from langchain_pymupdf4llm import PyMuPDF4LLMLoader
-import streamlit as st
-
+from langchain_text_splitters import RecursiveCharacterTextSplitter
 
 ## data in st session
 if "document_uploaded" not in st.session_state:
@@ -209,8 +210,35 @@ if st.session_state.document_uploaded and st.session_state.vector_store is not N
                             if isinstance(text, str) and text:
                                 yield text
 
-        with st.chat_message("ai"):
-            answer = st.write_stream(stream_response())
+        try:
+            with st.chat_message("ai"):
+                answer = st.write_stream(stream_response())
+        except BadRequestError as error:
+            error_details = (
+                error.body.get("error", {})
+                if isinstance(error.body, dict)
+                else {}
+            )
+            error_code = (
+                error_details.get("code")
+                if isinstance(error_details, dict)
+                else None
+            )
+            error_message = str(error.body).lower()
+            if selected_provider == "GPT-OSS 120B (Groq)" and (
+                error_code == "context_length_exceeded"
+                or "maximum context length" in error_message
+                or "context length exceeded" in error_message
+                or "too many tokens" in error_message
+            ):
+                status.update(label="Groq token limit exceeded", state="error")
+                st.warning(
+                    "This request exceeds Groq's context limit. Start a new chat "
+                    "or reduce the conversation and document context."
+                )
+                answer = None
+            else:
+                raise
 
         if answer:
             status.update(label="Answer complete", state="complete")
