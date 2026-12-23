@@ -6,7 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import streamlit as st
-from groq import BadRequestError
+from groq import APIStatusError
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langchain_core.vectorstores import InMemoryVectorStore
@@ -210,10 +210,12 @@ if st.session_state.document_uploaded and st.session_state.vector_store is not N
                             if isinstance(text, str) and text:
                                 yield text
 
+        answer = None
+        handled_api_error = False
         try:
             with st.chat_message("ai"):
                 answer = st.write_stream(stream_response())
-        except BadRequestError as error:
+        except APIStatusError as error:
             error_details = (
                 error.body.get("error", {})
                 if isinstance(error.body, dict)
@@ -225,7 +227,24 @@ if st.session_state.document_uploaded and st.session_state.vector_store is not N
                 else None
             )
             error_message = str(error.body).lower()
-            if selected_provider == "GPT-OSS 120B (Groq)" and (
+            if (
+                selected_provider == "GPT-OSS 120B (Groq)"
+                and error.status_code == 413
+            ):
+                detail = (
+                    error_details.get("message")
+                    if isinstance(error_details, dict)
+                    else None
+                )
+                status.update(label="Groq request too large", state="error")
+                st.error(
+                    "Groq rejected the request as too large (HTTP 413): "
+                    f"{detail or 'The request exceeds the model limit.'} "
+                    "Try starting a new chat or reducing the conversation and "
+                    "document context."
+                )
+                handled_api_error = True
+            elif selected_provider == "GPT-OSS 120B (Groq)" and (
                 error_code == "context_length_exceeded"
                 or "maximum context length" in error_message
                 or "context length exceeded" in error_message
@@ -236,13 +255,13 @@ if st.session_state.document_uploaded and st.session_state.vector_store is not N
                     "This request exceeds Groq's context limit. Start a new chat "
                     "or reduce the conversation and document context."
                 )
-                answer = None
+                handled_api_error = True
             else:
                 raise
 
         if answer:
             status.update(label="Answer complete", state="complete")
             st.session_state.messages.append({"role": "ai", "content": answer})
-        else:
+        elif not handled_api_error:
             status.update(label="Model returned no displayable text", state="error")
             st.warning("The model completed without returning displayable text.")
